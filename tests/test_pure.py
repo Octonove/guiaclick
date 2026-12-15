@@ -250,3 +250,33 @@ def test_title_or_auto():
     assert guide.title_or_auto(st, 1).startswith("Haz clic")
     st.title = "Mi paso"
     assert guide.title_or_auto(st, 1) == "Mi paso"
+
+
+def test_mover_clic_con_escala_margenes_y_teclado(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    from guiaclick.app import App
+
+    st = make_step()
+    st.blur = [(5, 6, 40, 50)]
+    app = Mock(spec=App)
+    app._cur.return_value = st
+    app.canvas = Mock()
+    app._tool_mode = "click"
+    app._off_x, app._off_y = 20, 10
+    app._img_w, app._img_h = 120, 70
+    app._move_click.side_effect = lambda *args: App._move_click(app, *args)
+    App._blur_start(app, SimpleNamespace(x=19, y=40))
+    app._schedule_autosave.assert_not_called()
+    App._blur_start(app, SimpleNamespace(x=139, y=40))
+    assert (st.x, st.y) == (238, 60)
+    App._nudge_click(app, 1, 0)
+    App._nudge_click(app, 1, 0)
+    assert app._schedule_autosave.call_count == 2
+    path = tmp_path / "marca.guiaclick"
+    project.save_project(path, [st])
+    steps, _ = project.load_project(path)
+    assert (steps[0].x, steps[0].y) == (239, 60)
+    assert steps[0].blur == [(5, 6, 40, 50)]

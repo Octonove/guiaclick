@@ -45,7 +45,7 @@ class App(tk.Tk):
         self._photo = None
         self._disp_scale = 1.0
         self._drag = None
-        self._tool_mode = "blur"       # "blur" (difuminar) | "crop" (recortar)
+        self._tool_mode = "blur"
         self._project_path: str | None = None
         self._autosave_id: str | None = None
         self._append_base: list | None = None   # pasos previos al grabar en modo "añadir"
@@ -66,9 +66,9 @@ class App(tk.Tk):
                                   command=self._toggle_record)
         self.btn_rec.pack(side="left")
         meta = ttk.Frame(top); meta.pack(side="left", padx=16, fill="x", expand=True)
-        ttk.Label(meta, text="Titulo de la guia", style="Muted.TLabel").pack(anchor="w")
-        self.var_title = tk.StringVar(value="Como hacer …")
-        ttk.Entry(meta, textvariable=self.var_title, width=40).pack(anchor="w", fill="x")
+        ttk.Label(meta, text="Título de la guía", style="Muted.TLabel").pack(anchor="w")
+        self.var_title = tk.StringVar(value="Cómo hacer …")
+        ttk.Entry(meta, textvariable=self.var_title, width=12).pack(anchor="w", fill="x")
         ttk.Button(top, text="⚙ Opciones", command=self._settings_dialog).pack(side="right")
         ttk.Button(top, text="Configurar IA…", command=self._ollama_dialog).pack(side="right", padx=(0, 6))
         ttk.Button(top, text="📂 Abrir", command=self._open_project).pack(side="right", padx=(0, 6))
@@ -81,16 +81,19 @@ class App(tk.Tk):
         # lista de pasos
         left = ttk.LabelFrame(body, text="Pasos", padding=8)
         left.grid(row=0, column=0, sticky="ns", padx=(0, 12))
-        self.lst = tk.Listbox(left, width=30, height=22, activestyle="none",
+        self.lst = tk.Listbox(left, width=26, height=12, exportselection=False,
                               font=(theme.FONT, 10), bg=theme.WHITE, fg=theme.TEXT,
                               selectbackground=theme.PRIMARY, selectforeground=theme.WHITE)
-        self.lst.pack(fill="both", expand=True)
         self.lst.bind("<<ListboxSelect>>", self._on_list_select)
-        row = ttk.Frame(left); row.pack(fill="x", pady=(6, 0))
+        row = ttk.Frame(left); row.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(row, text="▲", width=3, command=lambda: self._move(-1)).pack(side="left")
         ttk.Button(row, text="▼", width=3, command=lambda: self._move(1)).pack(side="left", padx=2)
-        ttk.Button(row, text="🗑", width=3, command=self._delete_step).pack(side="left")
-        ttk.Button(row, text="+ paso manual", command=self._add_manual_step).pack(side="right")
+        ttk.Button(row, text="Borrar", width=6, command=self._delete_step).pack(side="left")
+        ttk.Button(row, text="+ Paso", width=7, command=self._add_manual_step).pack(side="right")
+        scroll = ttk.Scrollbar(left, command=self.lst.yview)
+        scroll.pack(side="right", fill="y")
+        self.lst.configure(yscrollcommand=scroll.set)
+        self.lst.pack(fill="both", expand=True)
 
         # editor del paso
         right = ttk.Frame(body); right.grid(row=0, column=1, sticky="nsew")
@@ -107,34 +110,40 @@ class App(tk.Tk):
         self.txt_note.pack(fill="x", pady=(0, 6))
         self.txt_note.bind("<KeyRelease>", self._on_edit_note)
 
-        canwrap = ttk.Frame(right); canwrap.pack(fill="both", expand=True)
-        self.canvas = tk.Canvas(canwrap, bg="#33445A", highlightthickness=1,
+        canwrap = ttk.Frame(right)
+        self.canvas = tk.Canvas(canwrap, bg="#33445A", highlightthickness=2,
+                                highlightcolor=theme.PRIMARY, takefocus=True,
                                 highlightbackground=theme.BORDER, cursor="crosshair")
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<ButtonPress-1>", self._blur_start)
         self.canvas.bind("<B1-Motion>", self._blur_drag)
         self.canvas.bind("<ButtonRelease-1>", self._blur_end)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
+        for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
+            self.canvas.bind(f"<{key}>", lambda e, x=dx, y=dy: self._nudge_click(x, y))
         self._resize_id: str | None = None
         self._last_canvas_size = (0, 0)
-        toolrow = ttk.Frame(right); toolrow.pack(fill="x", pady=(4, 0))
-        ttk.Label(toolrow, text="Herramienta:", style="Muted.TLabel").pack(side="left")
+        toolrow = ttk.Frame(right)
         self.var_tool = tk.StringVar(value="blur")
         ttk.Radiobutton(toolrow, text="Difuminar", value="blur", variable=self.var_tool,
                         command=self._on_tool_change).pack(side="left", padx=(6, 0))
         ttk.Radiobutton(toolrow, text="Recortar", value="crop", variable=self.var_tool,
                         command=self._on_tool_change).pack(side="left", padx=(6, 0))
-        self.lbl_tool = ttk.Label(toolrow, text="Arrastra sobre la imagen para difuminar datos "
-                                  "sensibles.", style="Muted.TLabel")
+        ttk.Radiobutton(toolrow, text="Mover clic", value="click", variable=self.var_tool,
+                        command=self._on_tool_change).pack(side="left", padx=(6, 0))
+        self.lbl_tool = ttk.Label(toolrow, style="Muted.TLabel")
         self.lbl_tool.pack(side="left", padx=(12, 0))
+        self._on_tool_change()
 
-        tiprow = ttk.Frame(right); tiprow.pack(fill="x", pady=(4, 0))
-        ttk.Button(tiprow, text="Previsualizar paso", command=self._preview_step).pack(side="left")
-        ttk.Button(tiprow, text="Reemplazar imagen…", command=self._replace_image).pack(side="left", padx=6)
+        tiprow = ttk.Frame(right); tiprow.pack(side="bottom", fill="x", pady=(4, 0))
+        toolrow.pack(side="bottom", fill="x", pady=(4, 0))
+        canwrap.pack(fill="both", expand=True)
+        ttk.Button(tiprow, text="Vista previa", command=self._preview_step).pack(side="left")
+        ttk.Button(tiprow, text="Cambiar imagen…", command=self._replace_image).pack(side="left", padx=6)
         ttk.Button(tiprow, text="Deshacer recorte", command=self._undo_crop).pack(side="right")
         ttk.Button(tiprow, text="Quitar difuminados", command=self._clear_blur).pack(side="right", padx=6)
 
-        bar = ttk.Frame(self, padding=(14, 8)); bar.pack(fill="x")
+        bar = ttk.Frame(self, padding=(14, 8)); bar.pack(side="bottom", before=body, fill="x")
         ttk.Button(bar, text="Mejorar textos con IA", command=self._improve_ai).pack(side="left")
         ttk.Button(bar, text="Abrir carpeta", command=self._open_folder).pack(side="left", padx=(8, 0))
         self.btn_pdf = ttk.Button(bar, text="Exportar PDF", style="Primary.TButton",
@@ -325,6 +334,8 @@ class App(tk.Tk):
         self.sel = i
         self.lst.selection_clear(0, "end")
         self.lst.selection_set(i)
+        self.lst.activate(i)
+        self.lst.see(i)
         st = self.steps[i]
         self.lbl_step.config(text=f"Paso {i + 1} de {len(self.steps)}")
         self.var_step.set(guide.title_or_auto(st, i + 1))
@@ -383,8 +394,8 @@ class App(tk.Tk):
             self._photo = None
             return
         self.canvas.update_idletasks()
-        cw = max(400, self.canvas.winfo_width() - 4)
-        ch = max(300, self.canvas.winfo_height() - 4)
+        cw = max(1, self.canvas.winfo_width() - 4)
+        ch = max(1, self.canvas.winfo_height() - 4)
         img = st.image
         scale = min(cw / img.width, ch / img.height, 1.0)
         self._disp_scale = scale
@@ -396,11 +407,6 @@ class App(tk.Tk):
         self._off_x = (self.canvas.winfo_width() - disp.width) / 2
         self._off_y = (self.canvas.winfo_height() - disp.height) / 2
         self.canvas.create_image(self._off_x, self._off_y, image=photo, anchor="nw")
-        # marca del clic
-        cx = self._off_x + int(st.x * scale)
-        cy = self._off_y + int(st.y * scale)
-        rr = 14
-        self.canvas.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline=theme.PRIMARY, width=3)
         # zonas difuminadas
         for r in st.blur:
             x0, y0, x1, y1 = r
@@ -408,10 +414,38 @@ class App(tk.Tk):
                 self._off_x + x0 * scale, self._off_y + y0 * scale,
                 self._off_x + x1 * scale, self._off_y + y1 * scale,
                 outline="#111", fill="#94A3B8", stipple="gray50")
+        self._draw_click(st)
+
+    def _draw_click(self, st) -> None:
+        self.canvas.delete("marca")
+        cx = self._off_x + st.x * self._img_w / st.image.width
+        cy = self._off_y + st.y * self._img_h / st.image.height
+        self.canvas.create_oval(cx - 14, cy - 14, cx + 14, cy + 14,
+                                outline=theme.PRIMARY, width=3, tags="marca")
+
+    def _move_click(self, st, x: int, y: int) -> None:
+        if not (0 <= x < st.image.width and 0 <= y < st.image.height):
+            return
+        st.x, st.y = x, y
+        self._draw_click(st)
+        self._set_status(f"Marca del clic en ({x}, {y}). Usa las flechas para ajustar.")
+        self._schedule_autosave()
+
+    def _nudge_click(self, dx: int, dy: int) -> None:
+        st = self._cur()
+        if self._tool_mode == "click" and st is not None:
+            self._move_click(st, st.x + dx, st.y + dy)
 
     # blur con arrastre
     def _blur_start(self, e) -> None:
-        if self._cur() is None:
+        st = self._cur()
+        if st is None:
+            return
+        if self._tool_mode == "click":
+            self.canvas.focus_set()
+            x = (e.x - self._off_x) * st.image.width // self._img_w
+            y = (e.y - self._off_y) * st.image.height // self._img_h
+            self._move_click(st, int(x), int(y))
             return
         self._drag = (e.x, e.y)
         self._drag_rect = self.canvas.create_rectangle(e.x, e.y, e.x, e.y,
@@ -449,10 +483,11 @@ class App(tk.Tk):
 
     def _on_tool_change(self) -> None:
         self._tool_mode = self.var_tool.get()
-        if self._tool_mode == "crop":
-            self.lbl_tool.config(text="Arrastra para recortar la imagen y resaltar el paso.")
-        else:
-            self.lbl_tool.config(text="Arrastra sobre la imagen para difuminar datos sensibles.")
+        self.lbl_tool.config(text={"crop": "Arrastra para recortar.",
+                                   "blur": "Arrastra para difuminar.",
+                                   "click": "Clic para situar · Flechas para ajustar"}[self._tool_mode])
+        if self._tool_mode == "click":
+            self.canvas.focus_set()
 
     def _undo_crop(self) -> None:
         st = self._cur()
@@ -504,7 +539,7 @@ class App(tk.Tk):
         if not self.steps:
             messagebox.showinfo(APP_NAME, "Primero graba una guia (o abre una guardada). "
                                 "El paso manual se crea copiando el paso actual; luego puedes "
-                                "'Reemplazar imagen…' para poner otra captura.")
+                                "'Cambiar imagen…' para poner otra captura.")
             return
         st = self._cur()
         if st is None:
@@ -514,7 +549,7 @@ class App(tk.Tk):
         self.steps.insert(self.sel + 1, new)
         self._refresh_list()
         self._select(self.sel + 1)
-        self._set_status("Paso manual añadido. Usa 'Reemplazar imagen…' para cambiar su captura.")
+        self._set_status("Paso manual añadido. Usa «Cambiar imagen…» para cambiar su captura.")
         self._autosave()
 
     def _replace_image(self) -> None:
