@@ -10,6 +10,8 @@ Record your clicks, get a step-by-step guide — annotated screenshots, blur, PD
 
 <img src="docs/screenshot.png" width="720" alt="GuiaClick screenshot">
 
+Directory: [Open Source Alternative](https://opensourcealternative.dev/)
+
 > 🇪🇸 ¿Prefieres leerlo en español? → **[README en español](README.es.md)**
 
 <!-- invokard-coffee -->
